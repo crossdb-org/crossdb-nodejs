@@ -85,50 +85,54 @@ private:
                 return env.Null();
             }
 
-            if (res->errcode != 0)
+            if (xdb_errcode(res) != 0)
             {
                 std::string errMsg = xdb_errmsg(res);
+                int errCode = xdb_errcode(res);
                 xdb_free_result(res); // Liberare la risorsa
-                Napi::Error::New(env, "SQL error " + std::to_string(res->errcode) + ": " + errMsg).ThrowAsJavaScriptException();
+                Napi::Error::New(env, "SQL error " + std::to_string(errCode) + ": " + errMsg).ThrowAsJavaScriptException();
                 return env.Null();
             }
 
             Napi::Array result = Napi::Array::New(env);
             int rowIndex = 0;
+            int colCount = xdb_column_count(res);
 
-            // Itera attraverso tutte le righe del risultato
-            while (xdb_row_t *row = xdb_fetch_row(res))
+            // Itera attraverso tutte le righe del risultato (solo per statement con colonne, es. SELECT)
+            xdb_row_t *row = nullptr;
+            while (colCount > 0 && (row = xdb_fetch_row(res)) != nullptr)
             {
                 Napi::Object rowObj = Napi::Object::New(env);
 
                 // Processa ogni colonna per la riga corrente
-                for (int i = 0; i < res->col_count; ++i)
+                for (int i = 0; i < colCount; ++i)
                 {
-                    xdb_col_t *pCol = xdb_column_meta(res->col_meta, i);
+                    xdb_type_t colType = xdb_column_type(res, static_cast<uint16_t>(i));
+                    const char *colName = xdb_column_name(res, static_cast<uint16_t>(i));
                     Napi::Value value;
 
-                    switch (pCol->col_type)
+                    switch (colType)
                     {
                     case XDB_TYPE_INT:
-                        value = Napi::Number::New(env, xdb_column_int(static_cast<uint64_t>(res->col_meta), row, static_cast<uint16_t>(i)));
+                        value = Napi::Number::New(env, xdb_column_int(res, row, static_cast<uint16_t>(i)));
                         break;
                     case XDB_TYPE_BIGINT:
-                        value = Napi::Number::New(env, xdb_column_int64(static_cast<uint64_t>(res->col_meta), row, static_cast<uint16_t>(i)));
+                        value = Napi::Number::New(env, xdb_column_int64(res, row, static_cast<uint16_t>(i)));
                         break;
                     case XDB_TYPE_FLOAT:
-                        value = Napi::Number::New(env, xdb_column_float(static_cast<uint64_t>(res->col_meta), row, static_cast<uint16_t>(i)));
+                        value = Napi::Number::New(env, xdb_column_float(res, row, static_cast<uint16_t>(i)));
                         break;
                     case XDB_TYPE_DOUBLE:
-                        value = Napi::Number::New(env, xdb_column_double(static_cast<uint64_t>(res->col_meta), row, static_cast<uint16_t>(i)));
+                        value = Napi::Number::New(env, xdb_column_double(res, row, static_cast<uint16_t>(i)));
                         break;
                     case XDB_TYPE_CHAR:
-                        value = Napi::String::New(env, xdb_column_str(static_cast<uint64_t>(res->col_meta), row, static_cast<uint16_t>(i)));
+                        value = Napi::String::New(env, xdb_column_str(res, row, static_cast<uint16_t>(i)));
                         break;
                     default:
                         value = env.Null();
                         break;
                     }
-                    rowObj.Set(Napi::String::New(env, pCol->col_name), value);
+                    rowObj.Set(Napi::String::New(env, colName), value);
                 }
                 result.Set(rowIndex++, rowObj);
             }

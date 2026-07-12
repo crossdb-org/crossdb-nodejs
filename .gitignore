@@ -1,3 +1,8 @@
 build/
 node_modules/
 .DS_Store
+
+# Generated files
+CLAUDE.md
+AGENTS.md
+.claude/
